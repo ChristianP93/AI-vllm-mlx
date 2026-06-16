@@ -1,0 +1,215 @@
+{
+  "info": {
+    "_postman_id": "4622e10c-445c-429f-9ffe-851659565a26",
+    "name": "LLM Serving (LiteLLM + Phoenix)",
+    "description": "Quick tests for the LLM serving stack.\n\nRecommended flow:\n1. Select the environment (Develop/Staging or Production) in the top right.\n2. Run **Virtual key management > Generate virtual key**: it automatically saves the key into the `virtual_key` variable.\n3. Use **Inference > Chat completion**.\n\nAuth: the collection uses `Bearer {{virtual_key}}` by default. The key-management folder uses `Bearer {{master_key}}`; the direct backend uses `Bearer {{backend_api_key}}`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{virtual_key}}", "type": "string" }]
+  },
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Liveliness",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{base_url}}/health/liveliness", "host": ["{{base_url}}"], "path": ["health", "liveliness"] }
+          }
+        },
+        {
+          "name": "Readiness",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{base_url}}/health/readiness", "host": ["{{base_url}}"], "path": ["health", "readiness"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Inference (via LiteLLM)",
+      "item": [
+        {
+          "name": "List models",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{base_url}}/v1/models", "host": ["{{base_url}}"], "path": ["v1", "models"] }
+          }
+        },
+        {
+          "name": "Chat completion",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"{{model}}\",\n  \"messages\": [\n    { \"role\": \"system\", \"content\": \"You are a concise assistant.\" },\n    { \"role\": \"user\", \"content\": \"Say hello in one word.\" }\n  ],\n  \"max_tokens\": 64,\n  \"temperature\": 0.7\n}"
+            },
+            "url": { "raw": "{{base_url}}/v1/chat/completions", "host": ["{{base_url}}"], "path": ["v1", "chat", "completions"] }
+          }
+        },
+        {
+          "name": "Chat completion (streaming)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"{{model}}\",\n  \"messages\": [\n    { \"role\": \"user\", \"content\": \"Count from 1 to 5.\" }\n  ],\n  \"max_tokens\": 64,\n  \"stream\": true\n}"
+            },
+            "url": { "raw": "{{base_url}}/v1/chat/completions", "host": ["{{base_url}}"], "path": ["v1", "chat", "completions"] }
+          }
+        },
+        {
+          "name": "Completions (legacy)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"{{model}}\",\n  \"prompt\": \"A sentence about the sea:\",\n  \"max_tokens\": 64\n}"
+            },
+            "url": { "raw": "{{base_url}}/v1/completions", "host": ["{{base_url}}"], "path": ["v1", "completions"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Virtual key management (master)",
+      "auth": {
+        "type": "bearer",
+        "bearer": [{ "key": "token", "value": "{{master_key}}", "type": "string" }]
+      },
+      "item": [
+        {
+          "name": "Generate virtual key",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "if (j && j.key) {",
+                  "  pm.environment.set('virtual_key', j.key);",
+                  "  console.log('virtual_key saved in the environment:', j.key);",
+                  "  pm.test('key generated', () => pm.expect(j.key).to.be.a('string'));",
+                  "} else {",
+                  "  pm.test('key generated', () => pm.expect.fail('no key field in the response'));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"models\": [\"{{model}}\"],\n  \"max_budget\": 10,\n  \"budget_duration\": \"30d\",\n  \"rpm_limit\": 60,\n  \"key_alias\": \"postman-test\"\n}"
+            },
+            "url": { "raw": "{{base_url}}/key/generate", "host": ["{{base_url}}"], "path": ["key", "generate"] }
+          }
+        },
+        {
+          "name": "Key info",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/key/info?key={{virtual_key}}",
+              "host": ["{{base_url}}"],
+              "path": ["key", "info"],
+              "query": [{ "key": "key", "value": "{{virtual_key}}" }]
+            }
+          }
+        },
+        {
+          "name": "Key update (budget 50)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"{{virtual_key}}\",\n  \"max_budget\": 50\n}"
+            },
+            "url": { "raw": "{{base_url}}/key/update", "host": ["{{base_url}}"], "path": ["key", "update"] }
+          }
+        },
+        {
+          "name": "Key list",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{base_url}}/key/list", "host": ["{{base_url}}"], "path": ["key", "list"] }
+          }
+        },
+        {
+          "name": "Key delete",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"keys\": [\"{{virtual_key}}\"]\n}"
+            },
+            "url": { "raw": "{{base_url}}/key/delete", "host": ["{{base_url}}"], "path": ["key", "delete"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Direct backend (debug)",
+      "description": "Bypasses LiteLLM and calls the backend directly (vLLM in prod, MLX in staging). Uses {{backend_api_key}}: in prod vLLM verifies it, MLX ignores it.",
+      "auth": {
+        "type": "bearer",
+        "bearer": [{ "key": "token", "value": "{{backend_api_key}}", "type": "string" }]
+      },
+      "item": [
+        {
+          "name": "Backend - list models",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{backend_url}}/v1/models", "host": ["{{backend_url}}"], "path": ["v1", "models"] }
+          }
+        },
+        {
+          "name": "Backend - chat completion",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"model\": \"{{served_model_name}}\",\n  \"messages\": [\n    { \"role\": \"user\", \"content\": \"ping\" }\n  ],\n  \"max_tokens\": 32\n}"
+            },
+            "url": { "raw": "{{backend_url}}/v1/chat/completions", "host": ["{{backend_url}}"], "path": ["v1", "chat", "completions"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Phoenix (observability)",
+      "item": [
+        {
+          "name": "Open Phoenix UI",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{phoenix_url}}", "host": ["{{phoenix_url}}"] },
+            "description": "Open {{phoenix_url}} in the browser to view the traces. (This is just the UI page.)"
+          }
+        }
+      ]
+    }
+  ]
+}

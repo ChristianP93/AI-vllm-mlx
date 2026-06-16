@@ -1,0 +1,70 @@
+# =============================================================================
+#  PROD override — adds vLLM with NVIDIA GPU acceleration.
+#  Usage: docker compose -f compose.yaml -f compose.prod.yaml up -d
+#  Host prerequisites: NVIDIA driver + nvidia-container-toolkit (see `make check-gpu`).
+# =============================================================================
+services:
+  vllm:
+    image: vllm/vllm-openai:latest
+    restart: unless-stopped
+    # Host IPC: required by vLLM for shared memory across processes.
+    ipc: host
+    environment:
+      MODEL_ID: ${MODEL_ID}
+      SERVED_MODEL_NAME: ${SERVED_MODEL_NAME}
+      VLLM_PORT: ${VLLM_PORT}
+      TENSOR_PARALLEL_SIZE: ${TENSOR_PARALLEL_SIZE}
+      MAX_MODEL_LEN: ${MAX_MODEL_LEN}
+      GPU_MEMORY_UTILIZATION: ${GPU_MEMORY_UTILIZATION}
+      DTYPE: ${DTYPE}
+      QUANTIZATION: ${QUANTIZATION:-}
+      HUGGING_FACE_HUB_TOKEN: ${HF_TOKEN:-}
+      # Same key LiteLLM sends as a Bearer token: vLLM verifies it.
+      BACKEND_API_KEY: ${BACKEND_API_KEY:-sk-no-auth-needed}
+    volumes:
+      # Persistent HuggingFace weights cache: no re-download on restarts.
+      - hf-cache:/root/.cache/huggingface
+    ports:
+      - "${VLLM_PORT}:${VLLM_PORT}"
+    # Build the command in bash to handle the optional --quantization flag.
+    # The $$ prevent compose interpolation: they're expanded by the container shell.
+    entrypoint: ["/bin/bash", "-lc"]
+    command:
+      - |
+        vllm serve "$$MODEL_ID" \
+          --host 0.0.0.0 \
+          --port "$$VLLM_PORT" \
+          --api-key "$$BACKEND_API_KEY" \
+          --served-model-name "$$SERVED_MODEL_NAME" \
+          --tensor-parallel-size "$$TENSOR_PARALLEL_SIZE" \
+          --max-model-len "$$MAX_MODEL_LEN" \
+          --gpu-memory-utilization "$$GPU_MEMORY_UTILIZATION" \
+          --dtype "$$DTYPE" \
+          $${QUANTIZATION:+--quantization "$$QUANTIZATION"}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: ${GPU_COUNT}
+              capabilities: [gpu]
+    healthcheck:
+      test:
+        - "CMD"
+        - "python3"
+        - "-c"
+        - "import urllib.request,sys; sys.exit(0) if urllib.request.urlopen('http://localhost:'+__import__('os').environ['VLLM_PORT']+'/health').status==200 else sys.exit(1)"
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      # Large models can take minutes to load: generous start_period.
+      start_period: 600s
+
+  # In prod, LiteLLM waits for vLLM to be ready before accepting traffic.
+  litellm:
+    depends_on:
+      vllm:
+        condition: service_healthy
+
+volumes:
+  hf-cache:

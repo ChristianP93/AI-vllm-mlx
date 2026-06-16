@@ -1,0 +1,18 @@
+# Secrets / config locale
+.env
+
+# Python / MLX (staging Mac)
+.venv/
+__pycache__/
+*.pyc
+
+# Cache modelli scaricati localmente (staging)
+.cache/
+hf-cache/
+
+# OS
+.DS_Store
+
+# IDE
+.idea/
+.qodo/
